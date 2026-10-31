@@ -14,6 +14,12 @@ future. Some of these may be driven by community feedback.
 
 This release includes the following:
 
+## 0.9.2
+
+This release aligns the history-tools version and container tag with FullOn Core
+v0.9.2. It adds stage and timing logs to the `fill-pg` fork rollback path so a
+stalled scan can be traced to a specific database or block-processing step.
+
 ## 0.8.5
 
 This release synchronizes the FullOn deployment and container release with FullOn Core

@@ -10,6 +10,7 @@
 
 #include "abieos_sql_converter.hpp"
 #include <pqxx/tablewriter>
+#include <chrono>
 
 using namespace appbase;
 using namespace eosio::ship_protocol;
@@ -450,6 +451,7 @@ struct fpg_session : connection_callbacks, std::enable_shared_from_this<fpg_sess
 
     void truncate(work_t& t, pipeline_t& pipeline, uint32_t block) {
         auto trunc = [&](const std::string& name) {
+            ilog("fork rollback block ${b}: queue delete ${table}", ("b", block)("table", name));
             std::string query{"delete from " + converter.schema_name + "." + quote_name(name) +
                               " where block_num >= " + std::to_string(block)};
             pipeline.insert(query);
@@ -462,8 +464,10 @@ struct fpg_session : connection_callbacks, std::enable_shared_from_this<fpg_sess
             trunc(table.type);
         }
 
+        ilog("fork rollback block ${b}: waiting for deletes and previous block", ("b", block));
         auto result = pipeline.retrieve(pipeline.insert(
             "select block_id from " + converter.schema_name + ".received_block where block_num=" + std::to_string(block - 1)));
+        ilog("fork rollback block ${b}: deletes and previous block complete", ("b", block));
         if (result.empty()) {
             head    = 0;
             head_id = "";
@@ -508,14 +512,34 @@ struct fpg_session : connection_callbacks, std::enable_shared_from_this<fpg_sess
         if (!bulk)
             ilog("block ${b}", ("b", result.this_block->block_num));
 
+        const bool fork_rollback = result.this_block->block_num <= head;
+        const auto block_num = result.this_block->block_num;
+        auto stage_start = std::chrono::steady_clock::now();
+        auto fork_stage = [&](const char* stage, bool done) {
+            if (!fork_rollback)
+                return;
+            const auto now = std::chrono::steady_clock::now();
+            ilog("fork rollback block ${b}: ${stage} ${state} (${ms} ms)",
+                 ("b", block_num)("stage", stage)("state", done ? "complete" : "begin")
+                 ("ms", std::chrono::duration_cast<std::chrono::milliseconds>(now - stage_start).count()));
+            stage_start = now;
+        };
+
+        fork_stage("database transaction", false);
         work_t     t(*sql_connection);
         pipeline_t pipeline(t);
-        if (result.this_block->block_num <= head)
+        fork_stage("database transaction", true);
+        if (fork_rollback) {
+            fork_stage("truncate", false);
             truncate(t, pipeline, result.this_block->block_num);
+            fork_stage("truncate", true);
+        }
         if (!head_id.empty() && (!result.prev_block || to_string(result.prev_block->block_id) != head_id))
             throw std::runtime_error("prev_block does not match");
 
+        fork_stage("block handler", false);
         handler(bulk);
+        fork_stage("block handler", true);
 
         head            = result.this_block->block_num;
         head_id         = to_string(result.this_block->block_id);
@@ -524,17 +548,25 @@ struct fpg_session : connection_callbacks, std::enable_shared_from_this<fpg_sess
         if (!first)
             first = head;
         if (!bulk) {
+            fork_stage("flush streams and status", false);
             flush_streams();
             write_fill_status(t, pipeline);
+            fork_stage("flush streams and status", true);
         }
         pipeline.insert(
             "insert into " + converter.schema_name + ".received_block (block_num, block_id) values (" +
             std::to_string(result.this_block->block_num) + ", " + quote(to_string(result.this_block->block_id)) + ")");
 
+        fork_stage("pipeline completion", false);
         pipeline.complete();
+        fork_stage("pipeline completion", true);
+        fork_stage("pipeline retrieval", false);
         while (!pipeline.empty())
             pipeline.retrieve();
+        fork_stage("pipeline retrieval", true);
+        fork_stage("transaction commit", false);
         t.commit();
+        fork_stage("transaction commit", true);
         if (large_deltas)
             close_streams();
         return true;

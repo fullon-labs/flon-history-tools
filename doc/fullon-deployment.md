@@ -1,6 +1,6 @@
 # FullOn flon-history-tools Deployment
 
-This guide deploys `fill-pg` from flon-history-tools 0.8.5 with PostgreSQL. The provided Compose stack expects an existing FullOn `funod` State History Plugin (SHiP) endpoint; it does not run a blockchain node. The supported node image is `ghcr.io/fullon-labs/floncore/flon-node-history:v0.8.5`.
+This guide deploys `fill-pg` from flon-history-tools 0.9.2 with PostgreSQL. The provided Compose stack expects an existing FullOn `funod` State History Plugin (SHiP) endpoint; it does not run a blockchain node. The supported node image is `ghcr.io/fullon-labs/floncore/flon-node-history:v0.9.2`.
 
 ## 1. Configure funod
 
@@ -173,7 +173,7 @@ Do not add `--volumes` to `docker compose down` unless deletion of the PostgreSQ
 
 ## 5. SHiP flow-control settings
 
-The defaults are suitable for normal operation with FullOn Core 0.8.5:
+The defaults are suitable for normal operation with FullOn Core 0.9.2:
 
 ```dotenv
 FILL_MAX_MESSAGES_IN_FLIGHT=1024
@@ -236,20 +236,19 @@ docker compose -p flon-history-testnet --env-file .env.testnet up -d --build
 
 Do not run multiple `fill-pg` writers against the same schema.
 
-## 8. Upgrade to 0.8.5
+## 8. Upgrade to 0.9.2
 
-FullOn Core 0.8.5 does not change the SHiP wire protocol or the PostgreSQL schema used by
-`fill-pg`. An existing 0.8.1 database can resume with 0.8.5 without dropping or rebuilding
-the schema. The producer-slot-statistics protocol feature is consumed by contracts and does
-not add SHiP table or trace variants.
+The fork rollback logging change does not alter the PostgreSQL schema used by
+`fill-pg`. An existing 0.8.5 database can resume with 0.9.2 without dropping or rebuilding
+the schema. Verify compatibility with the specific Core node image before deployment.
 
 Recommended upgrade workflow:
 
 1. Record the current `fill_status` row and take a PostgreSQL backup.
 2. Stop the old `fill-pg` process while leaving PostgreSQL and `funod` running.
-3. Pull or build flon-history-tools 0.8.5.
+3. Pull or build flon-history-tools 0.9.2.
 4. Set the in-flight window to at most 4096; the recommended values are 1024 and 256.
-5. Start 0.8.5 against the same database and schema without `--fpg-create` and without `--fpg-drop`.
+5. Start 0.9.2 against the same database and schema without `--fpg-create` and without `--fpg-drop`.
 6. Confirm that `fill_status.head` continues from its previous value and catches up with the node.
 
 Example backup before upgrading a Compose testnet deployment:
@@ -257,7 +256,7 @@ Example backup before upgrading a Compose testnet deployment:
 ```bash
 docker compose --env-file .env exec -T postgres \
   pg_dump -U flon_history -d flon_history -n flon_testnet \
-  > flon_testnet_before_0.8.5.sql
+  > flon_testnet_before_0.9.2.sql
 ```
 
 If rollback is required, stop the new filler and restart the previous binary against the unchanged schema. Do not run old and new writers simultaneously.
@@ -297,7 +296,7 @@ Changing `POSTGRES_USER`, `POSTGRES_DB`, or the password after the PostgreSQL vo
 
 | Symptom | Likely cause | Check or action |
 | ------- | ------------ | --------------- |
-| `max_messages_in_flight exceeds the server limit` | Old client or a configured window above 4096 | Use flon-history-tools 0.8.5 and set the window to 4096 or less |
+| `max_messages_in_flight exceeds the server limit` | Old client or a configured window above 4096 | Use flon-history-tools 0.9.2 and set the window to 4096 or less |
 | Connection refused on `fill-connect-to` | RPC port used instead of SHiP, wrong bind address, DNS, or firewall | Verify `state-history-endpoint`, container DNS, and private-network reachability |
 | Schema already exists during startup | `--fpg-create` was used on a routine restart | Remove `--fpg-create`; the Compose wrapper handles this automatically |
 | Schema exists but is not a valid fill-pg schema | Wrong `HISTORY_SCHEMA` or an unrelated/incomplete schema | Select the correct schema; do not drop it automatically |
@@ -309,7 +308,7 @@ Changing `POSTGRES_USER`, `POSTGRES_DB`, or the password after the PostgreSQL vo
 
 Before declaring the service ready, verify all of the following:
 
-- `flon-node-history` 0.8.5 has the State History Plugin available; enable `trace-history` and enable `chain-state-history` when state-table history is required.
+- `flon-node-history` 0.9.2 has the State History Plugin available; enable `trace-history` and enable `chain-state-history` when state-table history is required.
 - `SHIP_ENDPOINT` resolves from inside the filler container and points to SHiP, not RPC.
 - Mainnet and testnet use different Compose project names, secrets, volumes, and schemas.
 - PostgreSQL data and password files are backed up and not committed to Git.
