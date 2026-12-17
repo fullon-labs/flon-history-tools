@@ -14,6 +14,11 @@ future. Some of these may be driven by community feedback.
 
 This release includes the following:
 
+## 0.9.4
+
+Updates the flon-abi submodule to v0.1.1 with corrected binary ABI and SHiP
+transaction trace test fixtures. Serialization and the database schema are unchanged.
+
 ## 0.9.3
 
 Fixes a PostgreSQL lock wait during fork recovery. `fill-pg` commits the rollback

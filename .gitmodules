@@ -15,4 +15,4 @@
 	url = https://github.com/fullon-labs/eos-appbase.git
 [submodule "external/flon_abi"]
 	path = external/flon_abi
-	url = https://github.com/fullon-labs/flon.abi
+	url = https://github.com/fullon-labs/flon-abi.git
