@@ -14,6 +14,12 @@ future. Some of these may be driven by community feedback.
 
 This release includes the following:
 
+## 0.9.3
+
+Fixes a PostgreSQL lock wait during fork recovery. `fill-pg` commits the rollback
+and checkpoint together before copying replacement rows. See [fork recovery](fork-rollback.md)
+for replay behavior and the PostgreSQL regression test.
+
 ## 0.9.2
 
 This release aligns the history-tools version and container tag with FullOn Core
