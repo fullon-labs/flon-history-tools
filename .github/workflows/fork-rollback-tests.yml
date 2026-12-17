@@ -1,0 +1,47 @@
+name: PostgreSQL fork rollback regression
+
+on:
+  push:
+    paths:
+      - src/fill_pg_plugin.cpp
+      - src/fork_rollback.hpp
+      - unittests/fork_rollback_tests.cpp
+      - .github/workflows/fork-rollback-tests.yml
+  pull_request:
+    paths:
+      - src/fill_pg_plugin.cpp
+      - src/fork_rollback.hpp
+      - unittests/fork_rollback_tests.cpp
+      - .github/workflows/fork-rollback-tests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ libpqxx-dev postgresql pkg-config
+      - name: Prepare disposable database
+        shell: bash
+        run: |
+          sudo systemctl start postgresql
+          if ! sudo -u postgres psql -Atqc "SELECT 1 FROM pg_roles WHERE rolname='runner'" | grep -qx 1; then
+            sudo -u postgres createuser --no-superuser --no-createdb runner
+          fi
+          sudo -u postgres createdb --owner=runner history_tools_fork_test
+      - name: Reproduce old lock and validate committed rollback
+        env:
+          PGHOST: /var/run/postgresql
+          PGUSER: runner
+          PGDATABASE: history_tools_fork_test
+          HISTORY_TEST_POSTGRES: '1'
+        run: |
+          mkdir -p build
+          g++ -std=c++17 -I src unittests/fork_rollback_tests.cpp -o build/fork_rollback_tests $(pkg-config --cflags --libs libpqxx)
+          build/fork_rollback_tests
