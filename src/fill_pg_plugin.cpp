@@ -3,6 +3,7 @@
 #include "fill_pg_plugin.hpp"
 #include "state_history_connection.hpp"
 #include "state_history_pg.hpp"
+#include "fork_rollback.hpp"
 
 #include <boost/algorithm/string/join.hpp>
 #include <boost/asio/connect.hpp>
@@ -525,15 +526,21 @@ struct fpg_session : connection_callbacks, std::enable_shared_from_this<fpg_sess
             stage_start = now;
         };
 
+        if (fork_rollback) {
+            fork_stage("committed rollback", false);
+            commit_fork_rollback<work_t, pipeline_t>(*sql_connection, [&](auto& t, auto& pipeline) {
+                truncate(t, pipeline, result.this_block->block_num);
+                if (!head_id.empty() && (!result.prev_block || to_string(result.prev_block->block_id) != head_id))
+                    throw std::runtime_error("prev_block does not match");
+                write_fill_status(t, pipeline);
+            });
+            fork_stage("committed rollback", true);
+        }
+
         fork_stage("database transaction", false);
         work_t     t(*sql_connection);
         pipeline_t pipeline(t);
         fork_stage("database transaction", true);
-        if (fork_rollback) {
-            fork_stage("truncate", false);
-            truncate(t, pipeline, result.this_block->block_num);
-            fork_stage("truncate", true);
-        }
         if (!head_id.empty() && (!result.prev_block || to_string(result.prev_block->block_id) != head_id))
             throw std::runtime_error("prev_block does not match");
 
